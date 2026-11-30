@@ -12,8 +12,8 @@ importers:
         specifier: '*'
         version: 1.0.0
       tlex:
-        specifier: ^1.1.0
-        version: 1.1.0
+        specifier: ^1.2.2
+        version: 1.2.2
     devDependencies:
       '@eslint/js':
         specifier: ^9.39.0
@@ -1810,8 +1810,8 @@ packages:
     resolution: {integrity: sha512-j2Zq4NyQYG5XMST4cbs02Ak8iJUdxRM0XI5QyxXuZOzKOINmWurp3smXu3y5wDcJrptwpSjgXHzIQxR0omXljQ==}
     engines: {node: '>=12.0.0'}
 
-  tlex@1.1.0:
-    resolution: {integrity: sha512-b3Ts6vB7SOjQoyGB58TUgIexZl+y8jKCrLHXkOOpV+qFjuG+fbWJcXHAGgJAtSNamar3ZHXiNj4EYOQp9F/oVg==}
+  tlex@1.2.2:
+    resolution: {integrity: sha512-Ams8G0BD70/Ubn4UrzkgPWQHj9Fn6JWwV2o/wHPXOCodr3LMXJzMokmRGJjtvGwq1H8c3stIvbgXHF/GOpZmsw==}
 
   tmpl@1.0.5:
     resolution: {integrity: sha512-3f0uOEAQwIqGuWW2MVzYg8fV/QNnc/IpuJNG837rLuczAaLVHslWHZQj4IGiEl5Hs3kkbhwL9Ab7Hrsmuj+Smw==}
@@ -4132,7 +4132,7 @@ snapshots:
       fdir: 6.5.0(picomatch@4.0.7)
       picomatch: 4.0.7
 
-  tlex@1.1.0:
+  tlex@1.2.2:
     dependencies:
       '@panyam/tsutils': 1.0.0
 
