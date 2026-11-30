@@ -4,6 +4,21 @@ Notable changes to galore. The format follows [Keep a Changelog](https://keepach
 
 Releases before v1.0.7 were tags without notes, and are not back-filled here.
 
+## [v1.1.1] - 2026-11-30
+
+This release moves galore onto tlex 1.2.2. There are no galore source changes since v1.1.0. Grammars that define the same `%define` name twice now behave differently, and the Changed section covers that case.
+
+### Changed
+
+- A grammar can repeat a `%define` name. Before, the second definition replaced the first. Now the name matches either definition, tried in the order the grammar gives them. Galore passes each `%define` to tlex's `Tokenizer.addVar` in `src/dsl.ts`, so it picks up tlex's fix for that call (tlex PR 7, tlex issue 5). Grammars that define each name once are unaffected.
+
+### Dependencies
+
+- tlex ^1.1.0 -> 1.2.2. tlex 1.2.0 adds `TokenBuffer.reset()`, and `addVar` keeps every definition added under a name.
+- The docs site's Go modules move up: goutils v0.1.3 -> v0.1.16, s3gen v0.1.3 -> v0.1.9, templar v0.0.20 -> v0.1.4. The npm package is unaffected.
+
+Full notes: [docs/releases/v1.1.1.md](docs/releases/v1.1.1.md)
+
 ## [1.1.0] - 2026-11-27
 
 Full notes: `docs/releases/v1.1.0.md`.
