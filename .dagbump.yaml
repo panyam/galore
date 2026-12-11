@@ -1,0 +1,3 @@
+# dagbump release config. Fields: https://github.com/panyam/devloop/tree/main/cmd/dagbump#per-repo-config
+# The docs site shows the release version from SiteMetadata.json, so each release sets it too.
+version_files: ["docs/content/SiteMetadata.json:version"]
