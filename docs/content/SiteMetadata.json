@@ -1,7 +1,7 @@
 {
   "siteName": "Galore",
   "siteDescription": "A toolbox for language analyzers and parser generators",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "author": "Sriram Panyam",
   "license": "ISC",
   "repository": "https://github.com/panyam/Galore",
