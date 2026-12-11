@@ -1,16 +1,18 @@
+# local-ci: github-only. npm trusted publishing needs GitHub's OIDC token.
 name: Publish npm
 
-# Publishes galore when a release tag (v*) is pushed, through panyam/ci-actions' shared
-# workflow, which uses npm trusted publishing (no token). The tag must match
-# package.json's version. Run it by hand (workflow_dispatch, ref = an existing
+# Publishes galore when a GitHub release is published, through panyam/ci-actions' shared
+# workflow, which uses npm trusted publishing (no token). The release's tag must match
+# package.json's version. `make tag-next` tags without a release, and `dagbump publish` or
+# `gh release create` publishes it later. Run it by hand (workflow_dispatch, ref = an existing
 # tag) to publish an older tag that has this file.
 #
 # npm side, once:
 #   npx npm@latest trust github galore --repo panyam/galore --file publish-npm.yml --allow-publish
 
 on:
-  push:
-    tags: ['v*']
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
