@@ -6,8 +6,16 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+# Each matrix entry sets up pnpm and Node and runs one `make ci-test` from scripts/ci.sh.
+# `make ci` runs the same commands on a laptop (panyam/ci-actions local-ci), and
+# `scripts/local-ci check-workflows` fails if a step here runs anything else. The job skips when
+# the repo's CI_MODE variable is local, except for a PR from a fork.
 jobs:
   test:
+    if: vars.CI_MODE != 'local' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -28,16 +36,6 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: pnpm
 
-      - name: Install
-        run: pnpm install --frozen-lockfile
-
-      - name: Lint
-        run: pnpm run lint
-
-      - name: Build
-        run: pnpm run build
-
-      # Scoped to src/tests. The suites under samples/ import galore as an
-      # external package and do not resolve, which NEXTSTEPS.md tracks.
+      # pnpm install --frozen-lockfile, lint, build, and pnpm test src/tests (scripts/ci.sh).
       - name: Test
-        run: pnpm test src/tests
+        run: make ci-test

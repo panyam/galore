@@ -24,7 +24,7 @@ cd docs && make run       # dev server on :8085
 cd docs && make gh-pages  # deploy
 ```
 
-CI is `.github/workflows/tests.yml`: lint, build and `pnpm test src/tests` on node 20 and 22, with `pnpm install --frozen-lockfile`.
+CI lives in `scripts/ci.sh` (panyam/ci-actions local-ci). `make ci` runs every group, and `make ci-test` runs the one group: the workflows check, `pnpm install --frozen-lockfile`, lint, build and `pnpm test src/tests`. `.github/workflows/tests.yml` only sets up pnpm and Node (20 and 22) and runs `make ci-test`, and `scripts/local-ci check-workflows` fails if it runs anything else. `make hooks` installs the pre-push hook, which runs `make prepush` (tsc and lint) while CI runs on GitHub.
 
 ## Gotchas
 
@@ -53,9 +53,9 @@ Tokenizer and token buffer contracts belong to tlex (`../tlex`), not here. Prefe
 
 1. Bump `package.json` and `docs/content/SiteMetadata.json`.
 2. Write `docs/releases/v<X.Y.Z>.md` and add the matching `CHANGELOG.md` entry, newest on top, Keep a Changelog headings.
-3. `pnpm run lint`, `pnpm run build`, `pnpm test src/tests`.
+3. `make ci` (lint, build and `pnpm test src/tests`).
 4. Commit as `Release v<X.Y.Z>`, tag `v<X.Y.Z>`, push master and the tag.
-5. `gh release create v<X.Y.Z> --notes-file docs/releases/v<X.Y.Z>.md`.
-6. `npm publish` is the maintainer's step. Verify afterwards from a clean directory outside the repo, installing the published version and running the behavior the release claims to fix.
+5. `gh release create v<X.Y.Z> --notes-file docs/releases/v<X.Y.Z>.md`. Publishing the release runs `publish-npm.yml`, which publishes to npm.
+6. Verify afterwards from a clean directory outside the repo, installing the published version and running the behavior the release claims to fix.
 
 Tags before v1.0.7 carry no notes and are deliberately not back-filled.
