@@ -45,6 +45,7 @@ step() {
 # galore as an external package and do not resolve (issue 12), so the tests stay in src/tests.
 group_test() {
   step check-workflows scripts/local-ci check-workflows
+  step check-binaries scripts/local-ci check-binaries
   step install pnpm install --frozen-lockfile
   step lint pnpm run lint
   step build pnpm run build
