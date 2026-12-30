@@ -150,11 +150,11 @@ CI scopes its test step to `src/tests` because of this, so the samples are
 unwatched rather than merely broken. Whichever option lands should also drop
 that scoping from `.github/workflows/tests.yml`.
 
-### GLR Returns an Empty Forest (issue 11)
-`glr.Parser.parseInput` runs the token loop and then returns `[]`, with the
-forest assembly still a TODO. Nothing about a GLR parse can be asserted from
-the outside, which is why the parser reuse fix covers GLR but has no test for
-it. Blocks progress on issue 2.
+### GLR grammar coverage (issue 2)
+The GLR parser returns a root per finite derivation, sharing common subtrees.
+Expand the grammar tests beyond the shift/reduce, reduce/reduce and nullable
+cases in `src/tests/glr.spec.ts`. Cyclic forests cannot be enumerated as a
+finite list of roots.
 
 ## Future Considerations
 
