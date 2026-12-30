@@ -9,6 +9,7 @@ import {
   NextTokenCallback,
 } from "./parser";
 import { LRActionType, ParseTable } from "./lr";
+import { ParseError } from "./errors";
 
 type NumMap<T> = TSU.NumMap<T>;
 
@@ -17,11 +18,63 @@ type NumMap<T> = TSU.NumMap<T>;
  */
 export class SPPF {
   nodes: PFNode[] = [];
+  // Stack edges point to one node per symbol and input span. Adding an alternative
+  // to it also updates reductions that already use that edge.
+  private spans = new Map<string, PFNode>();
+  private alternatives = new Map<PFNode, PFNode[][]>();
+
   addNode(sym: Sym, value: any, ...children: PFNode[]): PFNode {
-    // Should dups be checked for?
     const out = new PFNode(this.nodes.length, sym, value, ...children);
     this.nodes.push(out);
     return out;
+  }
+
+  reduce(sym: Sym, start: number, end: number, children: PFNode[]): PFNode {
+    const key = `${sym.id}:${start}:${end}`;
+    const existing = this.spans.get(key);
+    if (!existing) {
+      const node = this.addNode(sym, null, ...children);
+      this.spans.set(key, node);
+      return node;
+    }
+
+    const choices = this.alternatives.get(existing) || [existing.children];
+    if (!choices.some((seq) => seq.length === children.length && seq.every((child, i) => child === children[i]))) {
+      choices.push(children);
+      this.alternatives.set(existing, choices);
+    }
+    return existing;
+  }
+
+  /** Expand only the accepted forest, reusing common subtrees across parses. */
+  trees(root: PFNode): PFNode[] {
+    if (!this.alternatives.size) return [root];
+    const expanded = new Map<PFNode, PFNode[]>();
+    const visiting = new Set<PFNode>();
+    const expand = (node: PFNode): PFNode[] => {
+      const known = expanded.get(node);
+      if (known) return known;
+      if (visiting.has(node)) {
+        throw new ParseError("Cannot enumerate an infinitely ambiguous forest", "CyclicForest", { node });
+      }
+      visiting.add(node);
+      const trees: PFNode[] = [];
+      for (const children of this.alternatives.get(node) || [node.children]) {
+        let sequences: PFNode[][] = [[]];
+        for (const child of children) {
+          const choices = expand(child);
+          sequences = sequences.flatMap((prefix) => choices.map((choice) => [...prefix, choice]));
+        }
+        for (const seq of sequences) {
+          // The first combination is the one the original node already holds.
+          trees.push(trees.length === 0 ? node : this.addNode(node.sym, node.value, ...seq));
+        }
+      }
+      visiting.delete(node);
+      expanded.set(node, trees);
+      return trees;
+    };
+    return expand(root);
   }
 }
 
@@ -54,7 +107,6 @@ export class GSSVertex {
   ) {}
 
   addEdge(another: GSSVertex, pfNode: PFNode): void {
-    // TODO - See if a sorted list or set is needed
     if (!this.hasOutgoing(another)) {
       this.outgoing[another.id] = pfNode;
     }
@@ -79,15 +131,14 @@ export class GSS {
     return this.vertices[id];
   }
 
-  recurse(startV: GSSVertex, length: number, path: GSSVertex[], callback: any): void {
-    if (length < 0) {
+  recurse(startV: GSSVertex, length: number, path: GSSVertex[], callback: () => void): void {
+    path[length] = startV;
+    if (length === 0) {
       callback();
-    } else {
-      path[length] = startV;
-      for (const anotherId in startV.outgoing) {
-        const succ = this.vertices[anotherId];
-        this.recurse(succ, length - 1, path, callback);
-      }
+      return;
+    }
+    for (const anotherId in startV.outgoing) {
+      this.recurse(this.vertices[anotherId], length - 1, path, callback);
     }
   }
 }
@@ -130,153 +181,120 @@ export class Parser extends ParserBase {
 
   protected parseInput(input: TLEX.Tape, delegate: any = null): PFNode[] {
     this.reset();
-    while (this.tokenbuffer.peek(input) != null) {
-      let token = this.tokenbuffer.peek(input);
-      if (token && this.onNextToken) {
-        token = this.onNextToken(token);
-      }
-      if (token != null) {
-        this.processToken(token);
-      }
+    while (true) {
+      const token = this.tokenbuffer.peek(input);
+      if (token == null) break;
+      const next = this.onNextToken ? this.onNextToken(token) : token;
+      if (next != null) this.processToken(next);
+      this.tokenbuffer.next(input);
     }
-    // TODO - Assemble all parse trees here
-    return [];
+
+    // The augmented start rule accepts at EOF, after the last reductions.
+    this.processToken(null);
+    const root = this.rootVertex?.outgoing[0];
+    if (!root) this.unexpected(null, this.grammar.Eof);
+    return this.sppf.trees(root);
   }
 
   reset(): void {
     this.gss = new GSS();
     this.sppf = new SPPF();
-    const v0 = this.gss.addVertex(0); // Start vertex
-    this.U = [v0];
-    this.A = [v0];
+    this.rootVertex = null;
+    this.U = [this.gss.addVertex(0)];
+    this.A = [];
     this.Unext = [];
     this.R = [];
     this.Q = [];
   }
 
-  processToken(token: null | TLEX.Token): void {
-    this.gss.gen++;
-    const A = (this.A = [...this.U]);
-    const R = (this.R = []);
-    const Q = (this.Q = []);
+  private unexpected(token: TLEX.Token | null, nextSym: Sym): never {
+    throw new ParseError(`Unexpected Token: '${nextSym.label}'`, "UnexpectedToken", {
+      state: this.U[0].stateId,
+      token,
+      nextSym,
+    });
+  }
+
+  processToken(token: TLEX.Token | null): void {
     const nextSym = token == null ? this.grammar.Eof : this.getSym(token);
-    const nextValue = token == null ? null : token.value;
-    while (true) {
-      if (A.length > 0) {
-        this.processAction(token);
-      } else if (R.length > 0) {
-        this.processReductions(nextSym);
-      } else {
-        break;
-      }
+    // U is the entire current frontier; only A is drained by the actor.
+    this.A = [...this.U];
+    while (this.A.length || this.R.length) {
+      if (this.A.length) this.processAction(token);
+      else this.processReductions(nextSym);
     }
-    this.processShifts(nextSym, nextValue, token);
-    // Advance the active vertex frontier
+    if (token == null) return;
+    if (!this.Q.length) this.unexpected(token, nextSym);
+    this.processShifts(nextSym, token.value, token);
     this.U = this.Unext;
   }
 
   processShifts(nextSym: Sym, nextValue: any, token: TLEX.Token | null = null): void {
+    this.gss.gen++;
     this.Unext = [];
-    while (this.Q.length > 0) {
-      const [v, s] = this.Q.pop()!;
-      const pfn = this.sppf.addNode(nextSym, nextValue);
-      pfn.token = token;
-      let created = false;
-      for (const u of this.Unext) {
-        if (u.stateId == s) {
-          TSU.assert(!created, "Duplicate vertexes with same state");
-          // Add an edge u -> v via pfn
-          u.addEdge(v, pfn);
-          created = true;
-        }
-      }
-      if (!created) {
-        const u = this.gss.addVertex(s);
-        u.addEdge(v, pfn);
+    const terminal = this.sppf.addNode(nextSym, nextValue);
+    terminal.token = token;
+    while (this.Q.length) {
+      const [v, state] = this.Q.pop()!;
+      let u = this.Unext.find((vertex) => vertex.stateId === state);
+      if (!u) {
+        u = this.gss.addVertex(state);
         this.Unext.push(u);
       }
+      u.addEdge(v, terminal);
     }
   }
 
   processReductions(nextSym: Sym): void {
-    const [w, p, verts] = this.R.pop()!;
-    const N = p.nt;
-    const gotoAction = this.parseTable.getActions(w.stateId, N)[0];
-    if (!gotoAction || !gotoAction.gotoState) return;
-    const s = gotoAction.gotoState;
-    // In Ui if a vertex u exists such that u.stateId == s
-    const u = this.U.find((vertex) => vertex.stateId == s);
-    const pfn = this.sppf.addNode(N, null);
-    for (let i = 1; i < verts.length; i++) {
-      // verts contains n + 1 vertices of the form:
-      //
-      // s0 <- node1 <- s1 <- node2 <- s2 ... <- nodeN <- sn
-      //
-      // where n is the length of the rhs of production p above
-      //
-      // Starting at 1 lets us skip s0 and obtain nodeX which is
-      // the edge data for an edge between s[x-1] and s[x].
-      const edge = verts[i].outgoing[verts[i - 1].id];
-      pfn.children.push(edge);
-    }
-    if (u) {
-      // if w is not a successor of u then add u -> w
-      if (!u.hasOutgoing(w)) {
-        u.addEdge(w, pfn);
-        // for all v in Ui - A
-        //    for all q such that reduce q is in actions(state(v), lA):
-        //       for all verticies t such exists a walk of len(RHS(q)) from v -> t through z:
-        //         add t,q to R
-        for (const v of this.U) {
-          if (this.A.indexOf(v) < 0) {
-            // v in U - A
-            for (const action of this.parseTable.getActions(v.stateId, nextSym)) {
-              if (action.tag == LRActionType.REDUCE) {
-                const q = action.rule!;
-                const path: GSSVertex[] = [];
-                this.gss.recurse(v, q.rhs.length, path, () => {
-                  // see if the path goes through the newly created node
-                  for (let i = 1; i < path.length; i++) {
-                    if (path[i].outgoing[path[i - 1].id] == pfn) {
-                      this.R.push([path[0], q, [...path]]);
-                      break;
-                    }
-                  }
-                });
-              }
-            }
-          }
-        }
-      }
-    } else {
-      // create a PFNode with N -> [v.nodeId for v in verts]
-      const u = this.gss.addVertex(s);
-      u.addEdge(w, pfn);
-      // Add u to A and Ui
+    const [w, rule, path] = this.R.pop()!;
+    const state = this.parseTable.getActions(w.stateId, rule.nt)[0]?.gotoState;
+    if (state == null) return;
+
+    // A reduction of length n follows n edges back to w, including zero for epsilon.
+    const children = path.slice(1).map((vertex, i) => vertex.outgoing[path[i].id]);
+    const node = this.sppf.reduce(rule.nt, w.gen, this.gss.gen, children);
+    let u = this.U.find((vertex) => vertex.stateId === state);
+    if (!u) {
+      u = this.gss.addVertex(state);
       this.U.push(u);
       this.A.push(u);
+      u.addEdge(w, node);
+      return;
+    }
+    if (u.hasOutgoing(w)) return;
+    u.addEdge(w, node);
+
+    // A new edge may complete more paths for reductions already considered.
+    // Pending actors will see it when they run. Shifts do not need replaying.
+    for (const v of this.U) {
+      if (this.A.includes(v)) continue;
+      for (const action of this.parseTable.getActions(v.stateId, nextSym)) {
+        if (action.tag === LRActionType.REDUCE) this.queueReduction(v, action.rule!, [u, w]);
+      }
     }
   }
 
-  processAction(token: null | TLEX.Token): void {
-    const v = this.U.pop();
+  private queueReduction(v: GSSVertex, rule: Rule, via?: [GSSVertex, GSSVertex]): void {
+    const path: GSSVertex[] = [];
+    this.gss.recurse(v, rule.rhs.length, path, () => {
+      if (via && !path.some((vertex, i) => vertex === via[0] && path[i - 1] === via[1])) return;
+      this.R.push([path[0], rule, [...path]]);
+    });
+  }
+
+  processAction(token: TLEX.Token | null): void {
+    const v = this.A.pop();
     if (!v) return;
     const nextSym = token == null ? this.grammar.Eof : this.getSym(token);
-    const actions = this.parseTable.getActions(v.stateId, nextSym);
-    for (const action of actions) {
-      if (action.tag == LRActionType.ACCEPT) {
-        // good
-      } else if (action.tag == LRActionType.SHIFT) {
+    for (const action of this.parseTable.getActions(v.stateId, nextSym)) {
+      if (action.tag === LRActionType.ACCEPT) {
+        this.rootVertex = v;
+      } else if (action.tag === LRActionType.SHIFT) {
         TSU.assert(action.gotoState != null, "gotoState cannot be null for shifts");
         this.Q.push([v, action.gotoState]);
-      } else if (action.tag == LRActionType.REDUCE) {
-        const rule = action.rule;
-        TSU.assert(rule != null, "Rule cannot be null for reduce actions");
-        // Find vertex w such that dist(w, v) == len(action.rule.rhs)
-        const path: GSSVertex[] = [];
-        this.gss.recurse(v, rule.rhs.length, path, () => {
-          this.R.push([path[0], rule, [...path]]);
-        });
+      } else if (action.tag === LRActionType.REDUCE) {
+        TSU.assert(action.rule != null, "Rule cannot be null for reduce actions");
+        this.queueReduction(v, action.rule);
       }
     }
   }
